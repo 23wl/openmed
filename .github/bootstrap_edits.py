@@ -1,73 +1,18 @@
-"""One-off edits for files too large to upload through the GitHub tools."""
+"""Finish the edits for files that were too large to upload."""
 
 from __future__ import annotations
 
 import pathlib
 import subprocess
 
-MK = "mkdocs.yml"
 SRV = "openmed/mcp/server.py"
+BRANCH = "feat/issue-5186-mcp-list-tools"
 
-EDITS = [
-    (
-        "docs/issue-4866-offset-units",
-        "docs: add offset units guide to the docs navigation",
-        [
-            (
-                MK,
-                "      - Cross-format Offset Properties: structured/offset-properties.md\n",
-                "      - Cross-format Offset Properties: structured/offset-properties.md\n"
-                "      - Span Offset Units (Scalar, UTF-8, UTF-16): runtimes/offset-units.md\n",
-            ),
-        ],
-    ),
-    (
-        "docs/issue-4543-site-readiness-checklist",
-        "docs: add site readiness checklist to the docs navigation",
-        [
-            (
-                MK,
-                "      - Sealed Holdout Commitments: evaluation/holdout-commitments.md\n",
-                "      - Sealed Holdout Commitments: evaluation/holdout-commitments.md\n"
-                "      - Site Readiness Checklist: training/site-readiness-checklist.md\n",
-            ),
-        ],
-    ),
-    (
-        "docs/issue-4984-medspacy-adapter",
-        "docs: add medspaCy adapter guide to the docs navigation",
-        [
-            (
-                MK,
-                "      - spaCy Pipeline Component: spacy-component.md\n",
-                "      - spaCy Pipeline Component: spacy-component.md\n"
-                "      - medspaCy ConText Adapter: integrations/medspacy.md\n",
-            ),
-        ],
-    ),
-    (
-        "docs/issue-4982-presidio-adapter",
-        "docs: add Presidio adapter guide to the docs navigation",
-        [
-            (
-                MK,
-                "      - Integration Capability Matrix: integrations/matrix.md\n",
-                "      - Integration Capability Matrix: integrations/matrix.md\n"
-                "      - Microsoft Presidio Adapter: integrations/presidio.md\n",
-            ),
-        ],
-    ),
-    (
-        "feat/issue-5186-mcp-list-tools",
-        "feat: add --list-tools to openmed-mcp",
-        [
-            (
-                SRV,
-                r'''        help="Print the OpenMed package version and exit."
+OLD1 = '''        help="Print the OpenMed package version and exit.",
     )
     return parser
-''',
-                r'''        help="Print the OpenMed package version and exit."
+'''
+NEW1 = '''        help="Print the OpenMed package version and exit.",
     )
     parser.add_argument(
         "--list-tools",
@@ -80,13 +25,9 @@ EDITS = [
         help="Print machine-readable JSON when used with --list-tools.",
     )
     return parser
-''',
-            ),
-            (
-                SRV,
-                r'''def main(argv: Optional[list[str]] = None) -> int:
-''',
-                r'''def _list_registered_tools(*, as_json: bool) -> int:
+'''
+OLD2 = "def main(argv: Optional[list[str]] = None) -> int:\n"
+NEW2 = '''def _list_registered_tools(*, as_json: bool) -> int:
     tools = [
         {
             "name": spec.name,
@@ -107,7 +48,7 @@ EDITS = [
         for tool in tools:
             hints = tool["hints"]
             print(
-                f"{tool['name']}\t{tool['title']}\t{tool['version']}\t"
+                f"{tool['name']}\\t{tool['title']}\\t{tool['version']}\\t"
                 f"readOnlyHint={str(hints['readOnlyHint']).lower()} "
                 f"destructiveHint={str(hints['destructiveHint']).lower()} "
                 f"idempotentHint={str(hints['idempotentHint']).lower()} "
@@ -117,45 +58,41 @@ EDITS = [
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-''',
-            ),
-            (
-                SRV,
-                r'''        print(openmed.__version__)
+'''
+OLD3 = '''        print(openmed.__version__)
         return 0
 
     transport = args.transport
-''',
-                r'''        print(openmed.__version__)
+'''
+NEW3 = '''        print(openmed.__version__)
         return 0
 
     if args.list_tools:
         return _list_registered_tools(as_json=args.json)
 
     transport = args.transport
-''',
-            ),
-        ],
-    ),
-]
+'''
 
+EDITS = [(OLD1, NEW1), (OLD2, NEW2), (OLD3, NEW3)]
 
-def run(*args: str) -> None:
+for args in (
+    ("git", "fetch", "origin"),
+    ("git", "checkout", "-B", BRANCH, f"origin/{BRANCH}"),
+):
     subprocess.run(args, check=True)
 
-
-run("git", "fetch", "origin")
-
-for branch, message, edits in EDITS:
-    run("git", "checkout", "-B", branch, f"origin/{branch}")
-    for path, old, new in edits:
-        target = pathlib.Path(path)
-        text = target.read_text(encoding="utf-8")
+target = pathlib.Path(SRV)
+text = target.read_text(encoding="utf-8")
+if "def _list_registered_tools" in text:
+    print("already applied")
+else:
+    for old, new in EDITS:
         count = text.count(old)
         if count != 1:
-            raise SystemExit(f"{branch}: {path}: expected 1 match, found {count}")
-        target.write_text(text.replace(old, new, 1), encoding="utf-8", newline="")
-        run("git", "add", path)
-    run("git", "commit", "-m", message)
-    run("git", "push", "origin", f"HEAD:{branch}")
-    print(f"updated {branch}")
+            raise SystemExit(f"{SRV}: expected 1 match, found {count} for {old[:40]!r}")
+        text = text.replace(old, new, 1)
+    target.write_text(text, encoding="utf-8", newline="")
+    subprocess.run(("git", "add", SRV), check=True)
+    subprocess.run(("git", "commit", "-m", "feat: add --list-tools to openmed-mcp"), check=True)
+    subprocess.run(("git", "push", "origin", f"HEAD:{BRANCH}"), check=True)
+    print("pushed", BRANCH)
